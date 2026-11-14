@@ -1,0 +1,19 @@
+# raw dataset (download from Kaggle, ~2.9 GB) and generated model artefacts
+data/
+models/
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.out
+report/*.blg
+report/*.bbl
+report/*.synctex.gz
+
+# local tooling
+.claude/

@@ -1,0 +1,3 @@
+set,users,train ratings,test ratings,relevant test ratings (>=8)
+validation,1000,166275,42090,23344
+test,5000,874129,221065,119390

@@ -1,0 +1,13 @@
+Property,Value
+Source,MyAnimeList via Kaggle (Anime Recommendation Database 2020)
+Raw anime titles (anime.csv),"17,562"
+Catalogue items (after cleaning),"16,214"
+Users (rating_complete.csv),"310,059"
+Users after cleaning,"309,484"
+Raw ratings,"57,633,278"
+Ratings after cleaning,"56,726,861"
+Rating scale,1-10 (explicit)
+Sparsity,98.87%
+Ratings per user (median / mean),112 / 183.3
+Mean rating,7.53
+Distinct genres,41

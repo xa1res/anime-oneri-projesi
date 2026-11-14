@@ -1,0 +1,750 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\graphicspath{{figures/}}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{A Content-Based Anime Recommendation System Using Weighted TF-IDF and Categorical Feature Vectors}
+
+% ---------------------------------------------------------------------------
+% TODO: replace the placeholders below with the group members' real names,
+%       department, university and e-mail addresses.
+% ---------------------------------------------------------------------------
+\author{
+\IEEEauthorblockN{Author Name 1}
+\IEEEauthorblockA{\textit{Department of Computer Engineering} \\
+\textit{University Name}\\
+City, Country \\
+author1@university.edu}
+\and
+\IEEEauthorblockN{Author Name 2}
+\IEEEauthorblockA{\textit{Department of Computer Engineering} \\
+\textit{University Name}\\
+City, Country \\
+author2@university.edu}
+\and
+\IEEEauthorblockN{Author Name 3}
+\IEEEauthorblockA{\textit{Department of Computer Engineering} \\
+\textit{University Name}\\
+City, Country \\
+author3@university.edu}
+}
+
+\maketitle
+
+% ===========================================================================
+\begin{abstract}
+Recommender systems help users find relevant items in very large catalogues.
+This paper presents a content-based filtering system that recommends anime
+titles to MyAnimeList users. The system uses the Anime Recommendation Database
+2020, which contains 16,214 non-adult titles with synopses and 57.6 million
+explicit ratings given by 310,059 users. Item content is converted into four
+L2-normalised feature blocks: a TF-IDF representation of the cleaned and
+stemmed synopsis, a multi-hot genre vector, a TF-IDF representation of title
+words and a one-hot encoding of media type, source material and studio. The
+blocks are combined with tunable weights so that item-to-item similarity is a
+weighted average of block-wise cosine similarities. A user profile is
+built from the vectors of the titles that the user rated 8 or higher, and the
+five unseen titles with the highest cosine similarity to the profile are
+recommended. The block weights, the profile scheme and a popularity floor on
+the candidate set were selected on 1,000 validation users, and the final
+system was evaluated on 5,000 disjoint test users with a per-user 80/20 split
+and 5-fold cross-validation. The tuned system reaches a Precision@5 of 0.253,
+a Recall@5 of 0.080 and a MAP@5 of 0.181. These values are 33\% (P@5) and
+37\% (MAP@5) above a strong popularity baseline, and the system recommends
+about 60\% of the candidate titles at least once. A Streamlit graphical
+interface returns the five recommendations for any user ID, together with
+their content features and a short explanation.
+\end{abstract}
+
+\begin{IEEEkeywords}
+recommender systems, content-based filtering, TF-IDF, cosine similarity,
+user profile, anime, evaluation metrics
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introduction}
+The number of anime titles has grown rapidly. The MyAnimeList (MAL) database
+alone lists more than seventeen thousand of them, including television
+series, films, OVAs, ONAs and specials. A viewer who wants a new title faces
+an information-overload problem. Recommender systems solve this problem by
+estimating which unseen items a user is likely to enjoy~\cite{ricci2022,adomavicius2005}.
+
+There are two classic families of recommender systems. Collaborative filtering
+uses the rating patterns of many users and recommends items that similar users
+liked~\cite{koren2009}. Content-based filtering (CBF) describes every item by
+its own features (for example text, genre or producer). It then recommends
+items that are similar to the items the user liked in the
+past~\cite{lops2011,pazzani2007}. CBF needs no data from other users, it can
+recommend new items that nobody has rated yet, and it can explain every
+recommendation with the liked item that caused it. Its known weaknesses are
+over-specialisation and its dependence on the quality of the item
+descriptions~\cite{lops2011}.
+
+This project develops and evaluates a content-based recommender for anime.
+Its contributions are:
+\begin{itemize}
+\item a complete pre-processing pipeline for the Anime Recommendation Database
+2020~\cite{dataset}, which handles missing values, placeholder texts,
+duplicates and adult content;
+\item a multi-block item representation that combines a TF-IDF model of
+synopses with genre, title and metadata encodings. The block weights are
+tuned on validation users;
+\item a rigorous offline evaluation with Precision@5, Recall@K and Mean
+Average Precision (MAP) on 5,000 held-out users. The evaluation includes
+random and popularity baselines, an ablation study and 5-fold
+cross-validation;
+\item a graphical user interface that produces five explained
+recommendations for a given user ID or a selected title.
+\end{itemize}
+
+The rest of the paper is organised as follows. Section~\ref{sec:data}
+describes the dataset. Section~\ref{sec:method} explains the methodology.
+Section~\ref{sec:design} presents the system design and the GUI.
+Section~\ref{sec:results} reports the experimental results,
+Section~\ref{sec:discussion} discusses them and Section~\ref{sec:conclusion}
+concludes the paper.
+
+% ===========================================================================
+\section{Dataset Description}\label{sec:data}
+
+\subsection{Source and Structure}
+The project uses the \emph{Anime Recommendation Database 2020}, which was
+published on Kaggle~\cite{dataset}. It was collected from MyAnimeList in
+2020 and contains several files. Three of them are used here:
+\begin{itemize}
+\item \texttt{anime.csv}: 17,562 titles with 35 columns. These include the
+name, English name, genres, media type, number of episodes, airing dates,
+producers, studios, source material, age rating, MAL score and popularity
+statistics such as the number of members;
+\item \texttt{anime\_with\_synopsis.csv}: 16,214 titles with ID, name, score,
+genres and a free-text synopsis (the column is spelled \texttt{sypnopsis});
+\item \texttt{rating\_complete.csv}: 57,633,278 explicit ratings
+(\texttt{user\_id}, \texttt{anime\_id}, \texttt{rating}) on a 1--10 scale,
+given by 310,059 users to titles they have completed.
+\end{itemize}
+The much larger \texttt{animelist.csv} (2\,GB, watching status and partially
+watched titles) was not used, because completed and rated titles are the
+most reliable signal of preference. Table~\ref{tab:dataset} summarises the
+dataset after cleaning, and Table~\ref{tab:sample} shows five sample records.
+
+\begin{table}[t]
+\caption{Dataset Summary After Pre-Processing}
+\label{tab:dataset}
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Source & MyAnimeList via Kaggle~\cite{dataset} \\
+Raw anime titles (\texttt{anime.csv}) & 17,562 \\
+Catalogue items after cleaning & 16,214 \\
+Items with a usable synopsis & 15,461 \\
+Users (raw / after cleaning) & 310,059 / 309,484 \\
+Ratings (raw / after cleaning) & 57,633,278 / 56,726,861 \\
+Rating scale & 1--10 (explicit) \\
+Mean rating & 7.53 \\
+Ratings per user (median / mean) & 112 / 183.3 \\
+Sparsity of user--item matrix & 98.87\% \\
+Distinct genres & 41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\caption{Sample Product Records of the Cleaned Catalogue}
+\label{tab:sample}
+\centering
+\small
+\begin{tabular}{@{}rlp{5.6cm}lllr@{}}
+\toprule
+\textbf{MAL ID} & \textbf{Name} & \textbf{Genres} & \textbf{Type} & \textbf{Source} & \textbf{Studio} & \textbf{Score} \\
+\midrule
+1 & Cowboy Bebop & Action, Adventure, Comedy, Drama, Sci-Fi, Space & TV & Original & Sunrise & 8.78 \\
+1535 & Death Note & Mystery, Police, Psychological, Supernatural, Thriller, Shounen & TV & Manga & Madhouse & 8.63 \\
+2167 & Clannad & Comedy, Drama, Romance, School, Slice of Life, Supernatural & TV & Visual novel & Kyoto Animation & 8.07 \\
+16498 & Shingeki no Kyojin & Action, Military, Mystery, Super Power, Drama, Fantasy, Shounen & TV & Manga & Wit Studio & 8.48 \\
+32281 & Kimi no Na wa. & Romance, Supernatural, School, Drama & Movie & Original & CoMix Wave Films & 8.96 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Content Features and Interaction Data}
+The following content features are available for every title. The synopsis
+is a free text of about 150 words on average. The genres form a list over 41
+genres (Fig.~\ref{fig:genres}). The title is given in Japanese romanisation
+and, when available, in English. The categorical metadata are the media type
+(TV, OVA, Movie, Special, ONA, Music), the source material (e.g.\ Manga,
+Original, Light novel) and the producing studios. The interaction data are
+explicit 1--10 ratings. Fig.~\ref{fig:ratings}(a) shows their distribution.
+The distribution is strongly skewed towards high values: 7 and 8 are the most
+frequent ratings and the mean is 7.53. We therefore call a rating of
+\emph{8 or higher} a \emph{positive} (relevant) interaction.
+Fig.~\ref{fig:ratings}(b) shows that user activity has a long tail: the
+median user rated 112 titles, while some users rated more than 15,000.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{fig_ratings.pdf}
+\caption{(a) Distribution of the 56.7\,M cleaned ratings. The dashed line marks
+the relevance threshold (rating $\geq 8$). (b) Distribution of the number of
+ratings per user on a logarithmic scale.}
+\label{fig:ratings}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{fig_genres.pdf}
+\caption{The 20 most frequent genres in the cleaned catalogue of 16,214 titles.}
+\label{fig:genres}
+\end{figure}
+
+\subsection{Data Quality}
+\texttt{anime.csv} encodes missing values with the literal string
+``Unknown'' instead of an empty cell. Table~\ref{tab:missing} lists the
+missing rates of the relevant columns. Licensors (77.5\%) and premiere
+season (73.0\%) are mostly missing and are not used. The studio (40.3\%),
+MAL score (29.3\%) and source (20.3\%) fields are often missing. Genres and
+media type are almost complete. In the synopsis file, 8 synopses are empty
+and 745 contain only the placeholder text ``No synopsis information has been
+added to this title''. The 1,348 titles that appear only in
+\texttt{anime.csv} are all adult (Hentai) titles. No duplicated anime IDs,
+duplicated (user, anime) pairs or ratings outside 1--10 were found.
+
+\begin{table}[t]
+\caption{Missing Values in the Raw Item Data}
+\label{tab:missing}
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Column} & \textbf{Missing} & \textbf{\%} \\
+\midrule
+Licensors & 13,616 & 77.53 \\
+Premiered & 12,817 & 72.98 \\
+English name & 10,565 & 60.16 \\
+Studios & 7,079 & 40.31 \\
+Score (MAL) & 5,141 & 29.27 \\
+Source & 3,567 & 20.31 \\
+Genres & 63 & 0.36 \\
+Type & 37 & 0.21 \\
+Synopsis (empty or placeholder) & 753 & 4.64$^{\ast}$ \\
+\bottomrule
+\multicolumn{3}{@{}l}{\footnotesize $^{\ast}$ relative to the 16,214 titles of the synopsis file}
+\end{tabular}
+\end{table}
+
+% ===========================================================================
+\section{Methodology}\label{sec:method}
+
+\subsection{Pre-Processing}
+\label{sec:prep}
+\emph{Item catalogue.} The synopsis file is used as the item catalogue
+because it already excludes adult titles. It is joined with the metadata
+columns of \texttt{anime.csv} on \texttt{MAL\_ID}, and duplicated IDs are
+dropped. Every ``Unknown'' value is converted into a real missing value.
+Numerical columns (score, episodes, members) are converted to numbers and
+the release year is extracted from the airing date. Missing categorical
+values are \emph{not} replaced by a shared ``unknown'' category, because such
+a category would make unrelated titles look similar. A missing value is
+encoded as an all-zero vector instead.
+
+\emph{Text cleaning.} Placeholder synopses are replaced by an empty string,
+and MAL boilerplate such as ``(Source: ANN)'' and ``[Written by MAL
+Rewrite]'' is removed. The text is lower-cased and tokenised with the
+regular expression \texttt{[a-z]+}, which also removes punctuation and
+digits. Tokens shorter than three characters are discarded. Stop words are
+removed with the scikit-learn English list~\cite{pedregosa2011}, extended
+by 25 domain words that occur in almost every synopsis (``anime'', ``series'',
+``season'', ``episode'', ``world'', ``life'', \dots). Finally, every token is
+reduced to its stem with the Snowball (Porter2) stemmer~\cite{porter1980}.
+Stemming was preferred to lemmatisation because it needs no part-of-speech
+information and maps word families such as \emph{investigate},
+\emph{investigation} and \emph{investigator} to one feature. The words of the
+Japanese and English titles are cleaned in the same way, but they are not
+stemmed, because they are mostly proper nouns. For example, the beginning of
+the \emph{Cowboy Bebop} synopsis becomes ``human colon planet moon solar
+leav uninhabit surfac planet earth inter solar polic attempt peac galaxi
+\dots''.
+
+\emph{Ratings.} Ratings of titles that are not in the catalogue (i.e.\ adult
+titles) are removed, which keeps 98.43\% of the ratings and 309,484 users.
+Anime IDs are mapped to catalogue row indices, and the ratings are stored in
+a compressed sparse row (CSR) structure for fast per-user access.
+
+\subsection{Train/Test Division}
+The evaluation follows the protocol that is common for top-$N$
+recommendation~\cite{cremonesi2010,herlocker2004}. Users with at least 20
+ratings are eligible. From them, two disjoint random samples are drawn with a
+fixed seed (42): 1,000 \emph{validation} users and 5,000 \emph{test} users.
+For each sampled user, the ratings are shuffled and split into 80\% training
+and 20\% test ratings (Table~\ref{tab:split}). User profiles are built only
+from the training part. The 20\% test part is used only to compute the
+metrics. Hyper-parameters are chosen with the validation users only, so the
+test users serve as a fully independent validation set. In addition, every
+test user's ratings are divided into five folds for a 5-fold
+cross-validation of the final system.
+
+The vectorisers are fitted on item content only and never see a rating, so
+fitting them on the full catalogue does not leak test information. The
+popularity baseline counts the ratings of all users \emph{minus} the
+held-out test ratings.
+
+\begin{table}[t]
+\caption{Train/Test Split of the Sampled Users}
+\label{tab:split}
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Set} & \textbf{Users} & \textbf{Train} & \textbf{Test} & \textbf{Relevant test} \\
+\midrule
+Validation & 1,000 & 166,275 & 42,090 & 23,344 \\
+Test & 5,000 & 874,129 & 221,065 & 119,390 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Feature Vectorisation}
+Each title $i$ is described by four feature blocks
+(Table~\ref{tab:blocks}).
+
+\emph{Synopsis (TF-IDF).} The cleaned synopses are vectorised with a TF-IDF
+model~\cite{salton1988,manning2008} over unigrams and bigrams. Terms must
+occur in at least two documents and in at most 50\% of them, and the 40,000
+most frequent terms are kept. With sublinear term frequency, the weight of
+term $t$ in document $d$ is
+\begin{equation}
+w_{t,d} = \bigl(1+\ln \mathrm{tf}_{t,d}\bigr)\cdot
+\Bigl(\ln\frac{1+N}{1+\mathrm{df}_t}+1\Bigr),
+\end{equation}
+where $N$ is the number of documents and $\mathrm{df}_t$ the number of
+documents that contain $t$. The bigrams capture names and concepts such as
+``death note'' or ``bounty hunter''. The highest-weighted terms of
+\emph{Death Note} are ``death note'', ``note'', ``notebook'', ``crimin'' and
+``shinigami''.
+
+\emph{Genres.} Genres are one-hot encoded as a 41-dimensional multi-hot
+vector.
+
+\emph{Title.} The title words are vectorised with TF-IDF (unigrams,
+$\mathrm{df}\geq 2$, $\mathrm{df}\leq 20\%$). This block links titles of
+the same franchise, such as sequels, films and specials.
+
+\emph{Metadata.} The media type and source material are one-hot encoded, and
+the studios are multi-hot encoded. The three encodings are concatenated into
+one categorical block.
+
+Each block $\mathbf{b}^{(k)}_i$ is L2-normalised, so the dot product of two
+blocks is their cosine similarity. With non-negative block weights $\alpha_k$,
+the final item vector is
+\begin{equation}
+\mathbf{x}_i = \Bigl[\sqrt{\tfrac{\alpha_1}{A}}\,\mathbf{b}^{(1)}_i,\;
+\dots,\;\sqrt{\tfrac{\alpha_4}{A}}\,\mathbf{b}^{(4)}_i\Bigr],
+\qquad A=\sum_k \alpha_k .
+\end{equation}
+
+\begin{table}[t]
+\caption{Feature Blocks of the Item Representation}
+\label{tab:blocks}
+\centering
+\begin{tabular}{@{}llrr@{}}
+\toprule
+\textbf{Block} & \textbf{Encoding} & \textbf{Dim.} & \textbf{Empty} \\
+\midrule
+Synopsis & TF-IDF, 1--2-grams & 40,000 & 768 \\
+Genres & multi-hot & 41 & 63 \\
+Title & TF-IDF, unigrams & 7,174 & 1,068 \\
+Meta & one-hot type/source + studios & 697 & 1 \\
+\midrule
+\multicolumn{2}{@{}l}{Combined item vector} & 47,912 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Similarity Computation}
+The similarity of two titles is the cosine similarity of their vectors.
+Because every block has unit length, it equals a weighted average of the
+block-wise cosines:
+\begin{equation}
+\mathrm{sim}(i,j)=\mathbf{x}_i^{\top}\mathbf{x}_j
+=\frac{1}{A}\sum_{k=1}^{4}\alpha_k
+\cos\bigl(\mathbf{b}^{(k)}_i,\mathbf{b}^{(k)}_j\bigr).
+\label{eq:sim}
+\end{equation}
+This formulation has two useful properties. First, the weights directly
+state how important each kind of content is. Second, a title that lacks a
+block (e.g.\ it has no synopsis) receives zero similarity for that block.
+A first prototype re-normalised the concatenated vector instead. That
+prototype inflated the remaining blocks of such titles, so obscure titles
+without a synopsis dominated the rankings, and its MAP@5 was less than
+one-third of the value obtained with~(\ref{eq:sim}).
+
+All vectors are stored as sparse matrices. For an item-to-item query, the
+similarities to all 16,214 titles are obtained with a single sparse
+matrix--vector product. This takes a few milliseconds, so no precomputed
+$16{,}214\times16{,}214$ similarity matrix is required.
+
+\subsection{Recommendation Generation}
+\emph{User profile.} Following the Rocchio idea of relevance
+feedback~\cite{rocchio1971,lops2011}, the profile of user $u$ is a weighted sum
+of the vectors of the titles in the user's training ratings $I_u$:
+\begin{equation}
+\mathbf{p}_u=\sum_{i\in I_u} w_{ui}\,\mathbf{x}_i .
+\end{equation}
+Three weighting schemes were compared:
+\emph{positive} ($w_{ui}=1$ if $r_{ui}\geq 8$, otherwise 0);
+\emph{centered} ($w_{ui}=r_{ui}-\bar r_u$, so disliked titles push the
+profile away); and \emph{centered-positive}
+($w_{ui}=\max(r_{ui}-\bar r_u,0)$). If a scheme gives no positive weight,
+for example because all ratings are equal, the user's highest-rated titles
+are used.
+
+\emph{Scoring and ranking.} Every catalogue title $j$ receives the score
+\begin{equation}
+s_{uj}=\frac{\mathbf{x}_j^{\top}\mathbf{p}_u}{\lVert\mathbf{p}_u\rVert}.
+\end{equation}
+Titles that the user has already rated are removed. Optionally, titles below
+a popularity floor (fewer than $m$ MAL members) are also removed. The
+remaining candidates are sorted by score, and the five best titles are
+returned. For explanation, each recommended title is paired with the liked
+title of the profile that is most similar to it (``Because you liked
+\dots'').
+
+\emph{Item-to-item mode.} For a selected title $i$, the five titles with
+the highest $\mathrm{sim}(i,j)$, $j\neq i$, are returned. For example, the
+nearest neighbours of \emph{Death Note} are \emph{Death Note: Rewrite},
+\emph{Mirai Nikki}, \emph{Mousou Dairinin}, \emph{Death Parade} and
+\emph{Monster}, which are all psychological mystery or thriller titles.
+
+\subsection{Evaluation Metrics}
+Let $L_u^K$ be the top-$K$ list for user $u$ and $R_u$ the set of the user's
+relevant held-out titles (test rating $\geq 8$). Users with
+$R_u=\emptyset$ are skipped (6 of the 5,000 test users). With
+$\mathrm{rel}_u(k)=1$ if the title at rank $k$ is in $R_u$:
+\begin{align}
+\mathrm{P@}K &= \frac{|L_u^K\cap R_u|}{K}, \qquad
+\mathrm{R@}K = \frac{|L_u^K\cap R_u|}{|R_u|},\\
+\mathrm{AP@}K &= \frac{1}{\min(K,|R_u|)}\sum_{k=1}^{K}\mathrm{P@}k\cdot\mathrm{rel}_u(k),
+\end{align}
+and MAP@$K$ is the mean of AP@$K$ over all users~\cite{manning2008}.
+Precision@5 measures how many of the five recommendations are relevant.
+Recall measures which share of the relevant titles is retrieved. MAP also
+rewards placing the relevant titles near the top of the list. We
+additionally report nDCG@5~\cite{jarvelin2002} and catalogue coverage, i.e.\
+the share of candidate titles that are recommended to at least one test
+user~\cite{kaminskas2016}.
+
+% ===========================================================================
+\section{System Design}\label{sec:design}
+
+\subsection{Architecture}
+Fig.~\ref{fig:pipeline} shows the architecture. The \emph{offline} part
+loads and cleans the data, fits the vectorisers, builds the item matrix
+$\mathbf{X}$ ($16{,}214\times47{,}912$, sparse), selects the
+hyper-parameters, evaluates the system and saves four artefacts: the item
+matrix, the cleaned catalogue, the CSR ratings of all users and a JSON
+configuration (block weights, profile scheme, popularity floor). The
+\emph{online} part loads these artefacts, builds the profile of the
+requested user, scores all titles, filters and ranks them, and displays the
+top five.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_pipeline.pdf}
+\caption{Architecture and recommendation pipeline of the content-based anime
+recommender. Top: offline model building and evaluation. Bottom: online
+recommendation generation in the GUI.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Implementation}
+The system is written in Python 3.12 with pandas, NumPy, SciPy,
+scikit-learn~\cite{pedregosa2011} and NLTK. All reusable logic is in one
+module, \texttt{recommender.py}. The module contains loading, cleaning,
+the \texttt{ContentModel} class (vectorisation and block combination),
+profile construction, recommendation, evaluation and artefact
+input/output. The Jupyter notebook \texttt{anime\_recommender.ipynb} runs
+the full experiment step by step. The GUI \texttt{app.py} imports the same
+module, so the GUI uses exactly the model that is evaluated in this paper.
+Loading the 57.6 million ratings with the PyArrow CSV reader takes about two
+seconds. Evaluating one configuration on 1,000 users takes less than one
+second, because the profiles of 512 users are scored at once with one
+sparse--dense matrix product.
+
+\subsection{Graphical User Interface}
+The GUI is built with Streamlit~\cite{streamlit} (Fig.~\ref{fig:gui}). In
+the first tab, the user types a user ID and presses \emph{Recommend}. The
+interface then shows the five recommended titles. For each title it
+displays the Japanese and English name, genres, media type, number of
+episodes, year, source, studio, MAL score, the beginning of the synopsis,
+the similarity score and the liked title that explains the recommendation.
+A side panel lists the user's highest-rated titles, and the sidebar shows
+the model configuration and its test metrics. Invalid input is handled
+explicitly: a non-numeric ID produces the message ``Invalid input: the user
+ID must be a non-negative integer'', and an ID without ratings produces
+``Unknown user''. The second tab implements the item-to-item mode: the user
+selects a title from a searchable list and receives the five most similar
+titles. A check box switches the popularity floor on or off. A
+recommendation is computed in well under one second.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_gui.png}
+\caption{Streamlit GUI showing the top-5 recommendations generated for the
+sample input user ID 579. Each card lists the content features, the
+similarity score and the liked title that explains the recommendation.}
+\label{fig:gui}
+\end{figure}
+
+% ===========================================================================
+\section{Experimental Results and Evaluation}\label{sec:results}
+
+\subsection{Hyper-Parameter Selection}
+The synopsis weight was fixed to $\alpha_{\mathrm{syn}}=1$. A grid of
+$4\times4\times3\times3=144$ configurations was evaluated on the validation
+users: genre weight $\{0,0.1,0.25,0.5\}$, title weight
+$\{0,0.25,0.5,1\}$, metadata weight $\{0,0.1,0.25\}$ and the three profile
+schemes. The selection criterion was MAP@5. The best configuration was
+$\alpha=(1,\,0.1,\,1,\,0.1)$ for (synopsis, genres, title, metadata) with the
+\emph{positive} profile scheme. It reached a validation MAP@5 of 0.153
+(P@5 0.217). Averaged over all weight settings, the centered-positive
+scheme was slightly more robust (mean MAP@5 0.098) than the positive (0.091)
+and the centered scheme (0.085). Giving disliked titles a negative weight
+therefore did not help. In a second stage, the popularity floor was tuned
+(Table~\ref{tab:floor}). Restricting the candidates to titles with at least
+100,000 members raised MAP@5 from 0.153 to 0.177 and coverage from 5.6\% to
+42.1\%. This floor was used in the final system.
+
+\begin{table}[t]
+\caption{Effect of the Popularity Floor (Validation Users)}
+\label{tab:floor}
+\centering
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+\textbf{Min.\ members} & \textbf{Cand.} & \textbf{P@5} & \textbf{R@5} & \textbf{MAP@5} & \textbf{Cov.} \\
+\midrule
+0 & 16,214 & 0.217 & 0.072 & 0.153 & 0.056 \\
+1,000 & 9,274 & 0.217 & 0.072 & 0.153 & 0.098 \\
+10,000 & 4,773 & 0.227 & 0.074 & 0.160 & 0.183 \\
+50,000 & 2,255 & 0.237 & 0.077 & 0.168 & 0.321 \\
+100,000 & 1,398 & \textbf{0.251} & \textbf{0.084} & \textbf{0.177} & 0.421 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Test-Set Performance}
+Table~\ref{tab:results} reports the results of all systems on the 4,994
+test users with at least one relevant held-out title. Fig.~\ref{fig:metrics}
+compares the three required metrics. The final system (tuned weights and
+popularity floor) achieves a \textbf{Precision@5 of 0.253}, a
+\textbf{Recall@5 of 0.080} and a \textbf{MAP@5 of 0.181}. On average,
+1.27 of the five recommended titles were completed by the user and rated 8
+or higher, although the system never saw these ratings. 70.5\% of the test
+users receive at least one such title in their top five.
+
+\begin{table*}[t]
+\caption{Performance Evaluation on the Test Users (4,994 Users, Per-User 80/20 Split)}
+\label{tab:results}
+\centering
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{System} & \textbf{Precision@5} & \textbf{Recall@5} & \textbf{MAP@5} & \textbf{nDCG@5} & \textbf{Recall@10} & \textbf{Recall@20} & \textbf{Coverage@5} \\
+\midrule
+Random & 0.0016 & 0.0003 & 0.0007 & 0.0016 & 0.0006 & 0.0013 & 0.786 \\
+Popularity (non-personalised) & 0.1903 & 0.0526 & 0.1323 & 0.2062 & 0.0867 & 0.1352 & 0.002 \\
+\midrule
+CB: synopsis only & 0.1110 & 0.0433 & 0.0710 & 0.1234 & 0.0649 & 0.0910 & 0.098 \\
+CB: genres only & 0.0296 & 0.0082 & 0.0169 & 0.0314 & 0.0135 & 0.0239 & 0.083 \\
+CB: title only & 0.1131 & 0.0384 & 0.0759 & 0.1284 & 0.0580 & 0.0892 & 0.130 \\
+CB: metadata only & 0.0018 & 0.0012 & 0.0011 & 0.0021 & 0.0024 & 0.0038 & 0.096 \\
+CB: all blocks, equal weights & 0.0664 & 0.0324 & 0.0440 & 0.0766 & 0.0467 & 0.0677 & 0.076 \\
+CB: tuned weights & 0.2157 & 0.0708 & 0.1532 & 0.2401 & 0.1090 & 0.1577 & 0.106 \\
+\textbf{CB: tuned weights + popularity floor (final)} & \textbf{0.2531} & \textbf{0.0804} & \textbf{0.1808} & \textbf{0.2767} & \textbf{0.1238} & \textbf{0.1765} & 0.609 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{fig_metrics.pdf}
+\caption{Comparison of Precision@5, Recall@5 and MAP@5 on the test users for
+the baselines and the content-based (CB) systems.}
+\label{fig:metrics}
+\end{figure*}
+
+\emph{Baselines.} Random ranking is close to zero on every metric, which
+shows how hard the task is: a user's relevant held-out titles are on
+average only 24 out of 16,214. The popularity baseline is strong
+(P@5 = 0.190). This agrees with earlier studies of top-$N$
+recommendation~\cite{cremonesi2010}, because popular titles are watched and
+liked by many users. The final content-based system is 33\% better than
+popularity in Precision@5, 53\% better in Recall@5 and 37\% better in MAP@5.
+Even without the popularity floor, the purely content-based ranking
+(tuned weights) beats the popularity baseline on every accuracy metric.
+Moreover, popularity recommends almost the same five titles to everybody
+(coverage 0.2\%), whereas the final system recommends 60.9\% of its
+candidate titles to at least one user.
+
+\emph{Ablation.} The single blocks show that the synopsis and the title
+carry most of the signal (MAP@5 0.071 and 0.076). Genres alone (0.017) and
+metadata alone (0.001) are too coarse: many hundreds of titles share
+exactly the same genre set or studio. Equal weights perform worse than the
+synopsis alone (0.044), because the dense, coarse genre and metadata
+cosines dominate~(\ref{eq:sim}). The tuned weights give genres and metadata
+a small weight of 0.1, which lets them act as tie-breakers. The
+combination is twice as good as the best single block (MAP@5 0.153 vs.\
+0.076), which confirms that the blocks contain complementary information.
+
+\emph{Metrics at larger K.} Fig.~\ref{fig:atk} shows Precision@K and
+Recall@K for $K\in\{5,10,20\}$. Precision decreases and recall increases
+with $K$, as expected. The ranking of the systems is the same at every $K$.
+At $K=20$, the final system retrieves 17.7\% of all relevant held-out
+titles.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_at_k.pdf}
+\caption{Precision@K (left) and Recall@K (right) for $K\in\{5,10,20\}$ on
+the test users.}
+\label{fig:atk}
+\end{figure}
+
+\subsection{Cross-Validation}
+To check that the results do not depend on one random split, the ratings of
+the test users were divided into five folds, and each fold was held out once
+(Table~\ref{tab:cv}). The standard deviations are very small (at most
+0.003). The final system is better than the popularity baseline in every
+fold. The 5-fold means (P@5 0.249, MAP@5 0.178) agree with the single 80/20
+split.
+
+\begin{table}[t]
+\caption{5-Fold Cross-Validation on the Test Users (Mean $\pm$ Std.)}
+\label{tab:cv}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{System} & \textbf{P@5} & \textbf{R@5} & \textbf{MAP@5} \\
+\midrule
+Popularity & 0.188$\pm$0.001 & 0.052$\pm$0.001 & 0.130$\pm$0.001 \\
+CB tuned & 0.212$\pm$0.003 & 0.070$\pm$0.002 & 0.150$\pm$0.003 \\
+CB tuned + floor & \textbf{0.249$\pm$0.003} & \textbf{0.081$\pm$0.002} & \textbf{0.178$\pm$0.003} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Qualitative Example}
+User 579 (Fig.~\ref{fig:gui}) rated, among others, \emph{Fullmetal Alchemist:
+Brotherhood}, \emph{Code Geass}, \emph{Dragon Ball Z} and \emph{Koukaku
+Kidoutai 2.0} highly. The system recommends \emph{Koukaku Kidoutai (Ghost in
+the Shell)}, \emph{Dragon Ball GT}, \emph{Fullmetal Alchemist},
+\emph{Code Geass: Fukkatsu no Lelouch} and \emph{Dragon Ball Kai}. Every
+recommendation is linked to a liked title with a similarity between 0.51
+and 0.69. The recommendations are plausible and easy to explain. They also
+show the main limitation of content-based filtering: most of them continue
+franchises that the user already knows.
+
+% ===========================================================================
+\section{Discussion}\label{sec:discussion}
+
+\emph{Interpretation of the scores.} The absolute values may look low, but
+they must be read in context. In offline top-$N$ evaluation, a held-out
+title counts as a hit only if the user really watched it and rated it 8 or
+higher. A good recommendation of a title the user has not watched yet is
+counted as a miss. The metrics are therefore pessimistic lower bounds of
+the true usefulness~\cite{herlocker2004}. Recall@5 is also bounded from
+above: a test user has on average 23.9 (median 16) relevant held-out titles,
+so even a perfect five-item list would reach a mean Recall@5 of only 0.41.
+Relative to this bound, the final system attains about 20\% of the maximum
+possible Recall@5. MAP@5 (0.181) is close to Precision@5 (0.253). This shows
+that the hits are not only present but are usually placed near the top of
+the list.
+
+\emph{What the content tells.} The ablation shows that the free-text
+synopsis is the most informative single content source. Titles are the
+second source: users who liked one part of a franchise usually watch and
+like its other parts, and the title block captures this directly. Genres are
+useful only with a small weight. With 41 genres and about three genres per
+title, the genre vectors of thousands of titles are almost identical, so a
+large genre weight floods the ranking with weakly related titles.
+
+\emph{The popularity floor.} Without a floor, pure content similarity
+often ranks obscure specials, music videos or recaps first, because their
+short synopses or titles match the profile well. Most users have never
+watched such titles. The floor of 100,000 members limits the candidates to
+1,398 well-known titles and improves all metrics. The floor uses only item
+metadata (the member count shown on every MAL page), not the ratings of the
+target user. The system therefore stays content-based, and the GUI lets the
+user turn the floor off. Since 100,000 was the largest value in the grid,
+an even higher floor might give slightly better scores, but it would
+recommend fewer titles. This is an accuracy--diversity trade-off.
+
+\emph{Limitations.} (i) Over-specialisation: many recommendations are
+sequels or spin-offs of liked titles. They are relevant but rarely
+surprising~\cite{kaminskas2016}. (ii) The bag-of-words TF-IDF model ignores
+word order and synonyms. Two synopses that describe similar stories with
+different words get a low similarity. (iii) Titles without a synopsis
+(4.6\%) depend only on their title, genres and metadata. (iv) The offline
+protocol ignores the time order of the ratings. (v) A new user with no
+ratings cannot be served by the user mode (user cold start), although the
+item-to-item mode still works~\cite{schein2002}.
+
+% ===========================================================================
+\section{Conclusion and Future Work}\label{sec:conclusion}
+This paper presented a complete content-based recommender for anime that is
+built on 16,214 titles and 56.7 million ratings. Item content is represented
+by four weighted feature blocks (TF-IDF synopsis, genres, title words and
+categorical metadata). Similarity is computed with the cosine measure, and
+users are represented by the sum of the vectors of the titles they rated
+8 or higher. With weights and a popularity floor selected on separate
+validation users, the system reaches a Precision@5 of 0.253, a Recall@5 of
+0.080 and a MAP@5 of 0.181 on 5,000 independent test users. These scores
+are stable under 5-fold cross-validation and clearly better than random
+and popularity baselines. A Streamlit GUI makes the system usable without
+editing code: it produces five explained recommendations for a user ID or a
+selected title.
+
+Future work will (1) replace or complement TF-IDF with dense sentence
+embeddings such as Sentence-BERT~\cite{reimers2019}, which capture synonyms
+and story semantics; (2) add a diversity- or novelty-aware re-ranking step
+that limits the number of titles per franchise; (3) combine the content
+scores with collaborative signals in a hybrid recommender~\cite{burke2002};
+(4) use the time order of the ratings for a more realistic evaluation; and
+(5) run an online user study, because offline metrics cannot measure the
+value of good recommendations that the user has not watched yet.
+
+% ===========================================================================
+\begin{thebibliography}{00}
+\bibitem{ricci2022} F. Ricci, L. Rokach, and B. Shapira, Eds., \emph{Recommender Systems Handbook}, 3rd ed. New York, NY, USA: Springer, 2022.
+\bibitem{adomavicius2005} G. Adomavicius and A. Tuzhilin, ``Toward the next generation of recommender systems: A survey of the state-of-the-art and possible extensions,'' \emph{IEEE Trans. Knowl. Data Eng.}, vol. 17, no. 6, pp. 734--749, Jun. 2005.
+\bibitem{koren2009} Y. Koren, R. Bell, and C. Volinsky, ``Matrix factorization techniques for recommender systems,'' \emph{Computer}, vol. 42, no. 8, pp. 30--37, Aug. 2009.
+\bibitem{lops2011} P. Lops, M. de Gemmis, and G. Semeraro, ``Content-based recommender systems: State of the art and trends,'' in \emph{Recommender Systems Handbook}, F. Ricci, L. Rokach, B. Shapira, and P. B. Kantor, Eds. Boston, MA, USA: Springer, 2011, pp. 73--105.
+\bibitem{pazzani2007} M. J. Pazzani and D. Billsus, ``Content-based recommendation systems,'' in \emph{The Adaptive Web} (Lecture Notes in Computer Science, vol. 4321), P. Brusilovsky, A. Kobsa, and W. Nejdl, Eds. Berlin, Germany: Springer, 2007, pp. 325--341.
+\bibitem{dataset} H. Valdivieso, ``Anime Recommendation Database 2020,'' Kaggle, 2020. [Online]. Available: \url{https://www.kaggle.com/datasets/hernan4444/anime-recommendation-database-2020}
+\bibitem{pedregosa2011} F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{porter1980} M. F. Porter, ``An algorithm for suffix stripping,'' \emph{Program}, vol. 14, no. 3, pp. 130--137, 1980.
+\bibitem{cremonesi2010} P. Cremonesi, Y. Koren, and R. Turrin, ``Performance of recommender algorithms on top-N recommendation tasks,'' in \emph{Proc. 4th ACM Conf. Recommender Systems (RecSys)}, Barcelona, Spain, 2010, pp. 39--46.
+\bibitem{herlocker2004} J. L. Herlocker, J. A. Konstan, L. G. Terveen, and J. T. Riedl, ``Evaluating collaborative filtering recommender systems,'' \emph{ACM Trans. Inf. Syst.}, vol. 22, no. 1, pp. 5--53, Jan. 2004.
+\bibitem{salton1988} G. Salton and C. Buckley, ``Term-weighting approaches in automatic text retrieval,'' \emph{Inf. Process. Manage.}, vol. 24, no. 5, pp. 513--523, 1988.
+\bibitem{manning2008} C. D. Manning, P. Raghavan, and H. Sch\"utze, \emph{Introduction to Information Retrieval}. Cambridge, U.K.: Cambridge Univ. Press, 2008.
+\bibitem{rocchio1971} J. J. Rocchio, ``Relevance feedback in information retrieval,'' in \emph{The SMART Retrieval System: Experiments in Automatic Document Processing}, G. Salton, Ed. Englewood Cliffs, NJ, USA: Prentice-Hall, 1971, pp. 313--323.
+\bibitem{jarvelin2002} K. J\"arvelin and J. Kek\"al\"ainen, ``Cumulated gain-based evaluation of IR techniques,'' \emph{ACM Trans. Inf. Syst.}, vol. 20, no. 4, pp. 422--446, Oct. 2002.
+\bibitem{kaminskas2016} M. Kaminskas and D. Bridge, ``Diversity, serendipity, novelty, and coverage: A survey and empirical analysis of beyond-accuracy objectives in recommender systems,'' \emph{ACM Trans. Interact. Intell. Syst.}, vol. 7, no. 1, pp. 2:1--2:42, Dec. 2016.
+\bibitem{streamlit} Streamlit, ``Streamlit: A faster way to build and share data apps,'' 2024. [Online]. Available: \url{https://streamlit.io}
+\bibitem{schein2002} A. I. Schein, A. Popescul, L. H. Ungar, and D. M. Pennock, ``Methods and metrics for cold-start recommendations,'' in \emph{Proc. 25th Annu. Int. ACM SIGIR Conf.}, Tampere, Finland, 2002, pp. 253--260.
+\bibitem{reimers2019} N. Reimers and I. Gurevych, ``Sentence-BERT: Sentence embeddings using Siamese BERT-networks,'' in \emph{Proc. EMNLP-IJCNLP}, Hong Kong, China, 2019, pp. 3982--3992.
+\bibitem{burke2002} R. Burke, ``Hybrid recommender systems: Survey and experiments,'' \emph{User Model. User-Adapt. Interact.}, vol. 12, no. 4, pp. 331--370, 2002.
+\end{thebibliography}
+
+\end{document}

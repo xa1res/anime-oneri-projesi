@@ -1,0 +1,17 @@
+{
+  "weights": {
+    "synopsis": 1.0,
+    "genres": 0.1,
+    "title": 1.0,
+    "meta": 0.1
+  },
+  "scheme": "positive",
+  "min_members": 100000,
+  "relevance_threshold": 8,
+  "top_k": 5,
+  "test_metrics": {
+    "P@5": 0.2531,
+    "R@5": 0.0804,
+    "AP@5": 0.1808
+  }
+}
