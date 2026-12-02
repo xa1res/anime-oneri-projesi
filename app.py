@@ -68,14 +68,14 @@ with st.sidebar:
     st.write("Content-based filtering: TF-IDF synopsis + genres + title + "
              "metadata vectors, cosine similarity, rating-weighted user profile.")
     w = config["weights"]
-    st.dataframe(pd.DataFrame({"weight": w}), use_container_width=True)
+    st.dataframe(pd.DataFrame({"weight": w}), width="stretch")
     st.write(f"Profile scheme: `{config['scheme']}`  \n"
              f"Candidate floor: ≥ {config['min_members']:,} MAL members  \n"
              f"Catalogue: {len(catalog):,} anime · Users: {len(users):,}")
     st.write("Test-set metrics (top-5):")
     st.dataframe(pd.DataFrame({"value": config["test_metrics"]}).rename(
         index={"P@5": "Precision@5", "R@5": "Recall@5", "AP@5": "MAP@5"}),
-        use_container_width=True)
+        width="stretch")
     apply_floor = st.checkbox("Apply popularity floor to candidates", value=True)
 
 active_mask = mask if apply_floor else None
@@ -95,7 +95,7 @@ with tab_user:
     url_user = st.query_params.get("user", "")
     raw_id = c1.text_input("User ID", value=url_user, placeholder="e.g. 0, 17, 1234")
     c2.write(""); c2.write("")
-    go = c2.button("Recommend", type="primary", use_container_width=True) or bool(url_user)
+    go = c2.button("Recommend", type="primary", width="stretch") or bool(url_user)
 
     if go:
         raw_id = raw_id.strip()
@@ -128,7 +128,7 @@ with tab_user:
                         "Anime": catalog.Name.values[items],
                         "Genres": catalog.Genres.values[items],
                         "Rating": ratings}).sort_values("Rating", ascending=False)
-                    st.dataframe(hist.head(15), hide_index=True, use_container_width=True)
+                    st.dataframe(hist.head(15), hide_index=True, width="stretch")
 
 # --------------------------------------------------------------------------
 # Tab 2: item-to-item recommendations
