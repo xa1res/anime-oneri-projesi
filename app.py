@@ -135,16 +135,23 @@ with tab_user:
 # --------------------------------------------------------------------------
 with tab_item:
     st.write("Select an anime; the system returns the 5 most similar titles.")
-    order = np.argsort(-catalog.Members.to_numpy())          # popular first
-    names = catalog.Name.to_numpy()[order]
-    choice = st.selectbox("Anime", options=names, index=None,
+    order = np.argsort(-catalog.Members.to_numpy()).tolist()  # popular first
+
+    def label(i: int) -> str:
+        """Title plus year, so titles that share a name can be told apart."""
+        year = catalog.Year.iloc[i]
+        return catalog.Name.iloc[i] + ("" if pd.isna(year) else f" ({int(year)})")
+
+    # options are row indices, so a title that shares its name with another
+    # one still selects its own row
+    choice = st.selectbox("Anime", options=order, index=None, format_func=label,
                           placeholder="Start typing a title ...")
     if st.button("Find similar", type="primary"):
         if choice is None:
             st.error("Please select an anime first.")
         else:
-            i = int(np.flatnonzero(catalog.Name.to_numpy() == choice)[0])
-            st.caption(f"Selected: **{choice}** — {catalog.Genres.iloc[i]}")
+            i = int(choice)
+            st.caption(f"Selected: **{label(i)}** — {catalog.Genres.iloc[i]}")
             res = R.similar_items(X, i, R.TOP_K, mask=active_mask)
             for rank, r in enumerate(res.itertuples(), 1):
                 item_card(rank, r.item, r.score)
