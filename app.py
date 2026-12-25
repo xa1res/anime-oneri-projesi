@@ -114,6 +114,9 @@ with tab_user:
                 left, right = st.columns([3, 2])
                 with left:
                     st.subheader(f"Top-5 recommendations for user {uid}")
+                    if recs.empty:
+                        st.info("This user has already rated every title in "
+                                "the candidate set.")
                     for rank, r in enumerate(recs.itertuples(), 1):
                         because = catalog.Name.iloc[r.because_item]
                         item_card(rank, r.item, r.score,

@@ -265,7 +265,7 @@ Rewrite]'' is removed. The text is lower-cased and tokenised with the
 regular expression \texttt{[a-z]+}, which also removes punctuation and
 digits. Tokens shorter than three characters are discarded. Stop words are
 removed with the scikit-learn English list~\cite{pedregosa2011}, extended
-by 25 domain words that occur in almost every synopsis (``anime'', ``series'',
+by 23 domain words that occur in almost every synopsis (``anime'', ``series'',
 ``season'', ``episode'', ``world'', ``life'', \dots). Finally, every token is
 reduced to its stem with the Snowball (Porter2) stemmer~\cite{porter1980}.
 Stemming was preferred to lemmatisation because it needs no part-of-speech
@@ -421,10 +421,13 @@ title of the profile that is most similar to it (``Because you liked
 \dots'').
 
 \emph{Item-to-item mode.} For a selected title $i$, the five titles with
-the highest $\mathrm{sim}(i,j)$, $j\neq i$, are returned. For example, the
-nearest neighbours of \emph{Death Note} are \emph{Death Note: Rewrite},
-\emph{Mirai Nikki}, \emph{Mousou Dairinin}, \emph{Death Parade} and
-\emph{Monster}, which are all psychological mystery or thriller titles.
+the highest $\mathrm{sim}(i,j)$, $j\neq i$, are returned. For example, with
+the initial weights $\alpha=(1,\,1,\,0.5,\,0.5)$ for (synopsis, genres, title,
+metadata) and no popularity floor, the nearest neighbours of \emph{Death
+Note} are \emph{Death Note: Rewrite}, \emph{Mirai Nikki}, \emph{Mousou
+Dairinin}, \emph{Death Parade} and \emph{Monster}, which are all
+psychological mystery or thriller titles. The GUI uses the tuned weights and
+the floor from Section~\ref{sec:results}, so its list can differ.
 
 \subsection{Evaluation Metrics}
 Let $L_u^K$ be the top-$K$ list for user $u$ and $R_u$ the set of the user's
@@ -522,8 +525,10 @@ scheme was slightly more robust (mean MAP@5 0.098) than the positive (0.091)
 and the centered scheme (0.085). Giving disliked titles a negative weight
 therefore did not help. In a second stage, the popularity floor was tuned
 (Table~\ref{tab:floor}). Restricting the candidates to titles with at least
-100,000 members raised MAP@5 from 0.153 to 0.177 and coverage from 5.6\% to
-42.1\%. This floor was used in the final system.
+100,000 members raised MAP@5 from 0.153 to 0.177. Coverage rose from 5.6\% to
+42.1\% because the candidate set shrank from 16,214 to 1,398 titles. The
+number of distinct titles recommended to the validation users fell from 913
+to 588. This floor was used in the final system.
 
 \begin{table}[t]
 \caption{Effect of the Popularity Floor (Validation Users)}
@@ -592,8 +597,9 @@ popularity in Precision@5, 53\% better in Recall@5 and 37\% better in MAP@5.
 Even without the popularity floor, the purely content-based ranking
 (tuned weights) beats the popularity baseline on every accuracy metric.
 Moreover, popularity recommends almost the same five titles to everybody
-(coverage 0.2\%), whereas the final system recommends 60.9\% of its
-candidate titles to at least one user.
+(coverage 0.2\%, 39 distinct titles), whereas the final system recommends
+60.9\% of its candidate titles (851 distinct titles) to at least one user.
+Without the floor, the tuned system recommends 1,716 distinct titles.
 
 \emph{Ablation.} The single blocks show that the synopsis and the title
 carry most of the signal (MAP@5 0.071 and 0.076). Genres alone (0.017) and
@@ -670,9 +676,11 @@ possible Recall@5. MAP@5 (0.181) is close to Precision@5 (0.253). This shows
 that the hits are not only present but are usually placed near the top of
 the list.
 
-\emph{What the content tells.} The ablation shows that the free-text
-synopsis is the most informative single content source. Titles are the
-second source: users who liked one part of a franchise usually watch and
+\emph{What the content tells.} The ablation shows that the title and the
+synopsis are the two most informative single content sources, and that they
+are close. The title block is slightly better in Precision@5 (0.113 vs.\
+0.111) and MAP@5 (0.076 vs.\ 0.071), and the synopsis is better in Recall@5
+(0.043 vs.\ 0.038). Users who liked one part of a franchise usually watch and
 like its other parts, and the title block captures this directly. Genres are
 useful only with a small weight. With 41 genres and about three genres per
 title, the genre vectors of thousands of titles are almost identical, so a
@@ -682,12 +690,12 @@ large genre weight floods the ranking with weakly related titles.
 often ranks obscure specials, music videos or recaps first, because their
 short synopses or titles match the profile well. Most users have never
 watched such titles. The floor of 100,000 members limits the candidates to
-1,398 well-known titles and improves all metrics. The floor uses only item
+1,398 well-known titles and improves all accuracy metrics. The floor uses only item
 metadata (the member count shown on every MAL page), not the ratings of the
 target user. The system therefore stays content-based, and the GUI lets the
 user turn the floor off. Since 100,000 was the largest value in the grid,
 an even higher floor might give slightly better scores, but it would
-recommend fewer titles. This is an accuracy--diversity trade-off.
+recommend even fewer distinct titles. This is an accuracy--diversity trade-off.
 
 \emph{Limitations.} (i) Over-specialisation: many recommendations are
 sequels or spin-offs of liked titles. They are relevant but rarely

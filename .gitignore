@@ -14,6 +14,3 @@ report/*.out
 report/*.blg
 report/*.bbl
 report/*.synctex.gz
-
-# local tooling
-.claude/

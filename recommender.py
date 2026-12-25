@@ -291,6 +291,7 @@ def recommend_for_user(X, catalog, items, ratings, k: int = TOP_K,
     """Top-k unseen items for a user + the liked item that explains each one.
 
     Returns a DataFrame with the item index, cosine score and 'because' title.
+    It has fewer than k rows if the user has fewer than k eligible items left.
     """
     items = np.asarray(items, dtype=np.int64)
     ratings = np.asarray(ratings)
@@ -301,6 +302,7 @@ def recommend_for_user(X, catalog, items, ratings, k: int = TOP_K,
         scores[~mask] = -np.inf
     top = np.argpartition(-scores, k)[:k]
     top = top[np.argsort(-scores[top])]                  # rank candidates
+    top = top[np.isfinite(scores[top])]                  # drop excluded items
 
     # explanation: most similar positively weighted item of the profile
     w = profile_weights(ratings, scheme)
